@@ -1,0 +1,6 @@
+csv_file,subject_id,node_id,ts_start_ms,ts_end_ms,hr_bpm,rr_brpm,label_source,split
+csv_20260612_1430.csv,subjA,,1718170200000,1718170260000,72,15,pulseox,train
+csv_20260612_1430.csv,subjA,,1718170260000,1718170320000,78,15,pulseox,train
+csv_20260612_1500.csv,subjB,3,1718172000000,1718172120000,65,12,belt,val
+csv_20260612_1530.csv,subjC,,1718173800000,1718173920000,80,15,metronome,
+csv_20260612_1600.csv,subjD,,1718175600000,1718175720000,70,14,fft_weak,train

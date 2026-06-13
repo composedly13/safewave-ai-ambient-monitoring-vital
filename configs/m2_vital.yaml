@@ -1,0 +1,83 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# SafeWave-AI  M2 (vital signs: breathing-rate + heart-rate)  —  training config
+# Hard contracts (NEVER change) are flagged. Everything else is tunable.
+# ─────────────────────────────────────────────────────────────────────────────
+
+tensor:
+  # HARD CONTRACT — rp5 db_spec_v2. Per frame: data_resp64 ‖ data_heart64 = 128.
+  # Window 1000 frames (10 s @ 100 Hz): one full period of the 0.1 Hz (6 brpm) floor.
+  resp_channels: 64        # FIXED — data_resp (0.1-0.6 Hz, bandpassed on ESP)
+  heart_channels: 64       # FIXED — data_heart (0.8-3.0 Hz, bandpassed on ESP)
+  feats_per_frame: 128     # FIXED — resp ‖ heart
+  window_frames: 1000      # FIXED — train == infer window length (rp5 _preprocess must match)
+  sample_rate_hz: 100      # FIXED — ESP tx == CSI_FS == M2 fs (db_spec #3)
+
+normalize:
+  # ESP already bandpassed resp/heart. We per-frame peak-normalize each band block
+  # SEPARATELY (so the two scales don't mix). SNR is measured BEFORE this, on raw heart.
+  mode: per_frame_peak     # {per_frame_peak, zscore_per_channel, none}
+  eps: 1.0e-6
+
+window:
+  stride_frames: 250       # 75% overlap between consecutive 1000-frame windows
+  drop_last_partial: true  # discard a trailing window shorter than window_frames
+
+snr:
+  # Heart-band peak SNR gate — the node-selection signal. Far nodes whose cardiac
+  # peak doesn't clear the threshold are EXCLUDED (not concatenated) so their bogus
+  # ~152 bpm harmonic peaks can't poison the regression.
+  gate_db: 6.0             # CONFIRMED — keep window iff SNR_dB >= 6 (peak >= 4x background)
+  band_low_hz: 0.8
+  band_high_hz: 3.0
+  aggregate: mean          # combine 64 heart channels' power spectra {mean, median, max}
+  as_feature: false        # strategy (a): gate-only. true → also append SNR as input channel (b)
+  warn_drop_frac: 0.7      # log a warning if more than this fraction of windows get gated out
+
+label:
+  # vital_labels.csv carries piecewise-constant (HR, RR) intervals. Ranges = rp5 clamp.
+  hr_min: 40.0
+  hr_max: 180.0
+  rr_min: 6.0
+  rr_max: 40.0
+  match: center            # window labeled by the interval covering its center ts {center, majority}
+  weak_sources: [fft_weak] # provenance values treated as weak labels
+  weak_excluded_splits: [val, test]   # weak labels FORBIDDEN here (db_spec: real-device val/test)
+
+split:
+  by: subject              # group unit (no subject leakage across splits) {subject, session}
+  val_frac: 0.2
+  test_frac: 0.0
+  seed: 1337
+
+model:
+  # PulseFi-style LSTM over the (T,128) sequence.
+  lstm_hidden: 64
+  lstm_layers: 2
+  bidirectional: false     # causal-ish; flip on if offline-only and accuracy needs it
+  dropout: 0.3
+
+train:
+  epochs: 60
+  batch_size: 32
+  lr: 1.0e-3
+  weight_decay: 1.0e-4
+  loss: huber              # {huber, mae} — Huber is robust to label-sync jitter
+  huber_delta: 2.0         # bpm/brpm scale
+  early_stop_patience: 10
+  primary_metric: val_mae_sum   # val HR MAE + val RR MAE (lower better)
+  report_metrics: [hr_mae, rr_mae, val_mae_sum]
+
+paths:
+  raw_dir: data/raw
+  labels_csv: data/vital_labels.csv
+  cache_dir: data/windows_cache
+  out_dir: runs
+
+export:
+  # HARD CONTRACT — rp5 ONNX I/O contract.
+  opset: 17
+  input_name: signal_features    # rp5 _infer_onnx feed name
+  output_name: vital_signs       # rp5 reads output[0]=RR, output[1]=HR
+  output_order: [RR, HR]         # FIXED — asserted against code in config.validate()
+  onnx_path: runs/m2_frenel_vital.onnx
+  dynamic_time_axis: true        # export T as dynamic (variable window length)
