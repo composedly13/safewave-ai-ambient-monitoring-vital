@@ -1,11 +1,16 @@
 # Raw CSI collections (large / possibly private) — only vital_labels.csv is tracked.
 data/raw/
+data/csi_main/
 data/windows_cache/
 
 # Training artifacts
 runs/
 *.pt
+
+# 학습 산출물(.onnx)은 원칙적으로 제외하되,
+# 팀 병합에 제출하는 배포용 가중치만 models/ 아래에서 예외로 추적한다.
 *.onnx
+!models/*.onnx
 
 # Python
 __pycache__/
@@ -23,3 +28,6 @@ venv/
 Thumbs.db
 .vscode/
 .idea/
+
+# Claude Code
+.claude/
